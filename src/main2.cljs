@@ -1,29 +1,40 @@
 (ns my-app.main
-  (:require ["genosdb" :as gdb]
+  (:require ["genosdb" :refer [gdb]]
             ["squint-cljs/core.js" :refer [str]]))
 
-(defn render-graph [nodes]
-  (let [display (js/document.getElementById "graph-display")]
-    (set! (.-innerHTML display) "")
-    (doseq [[id node] (js/Object.entries nodes)]
-      (let [div (js/document.createElement "div")]
-        (set! (.-innerText div) (str "Node: " id " - Val: " (.-val node)))
+(defn render-graph [display id value action]
+  (cond
+    (= action "removed")
+    (when-let [el (.getElementById js/document (str "node-" id))]
+      (.remove el))
+
+    :else
+    (let [existing (.getElementById js/document (str "node-" id))
+          div (or existing (js/document.createElement "div"))]
+      (set! (.-id div) (str "node-" id))
+      (set! (.-innerText div) (str "Node: " id " - Val: " (.-val value)))
+      (when-not existing
         (.appendChild display div)))))
 
 (defn ^:async init! []
-  (let [db (js/await (gdb/init "my-mesh"))
-        btn (js/document.getElementById "add-node")]
+  (let [db (js/await (gdb "my-mesh"))
+        btn (js/document.getElementById "add-node")
+        display (js/document.getElementById "graph-display")]
 
     ;; Show the button once connected
     (set! (.-display (.-style btn)) "block")
     (set! (.-innerText (js/document.querySelector "h1")) "Sovereign Mesh Active")
 
-    ;; Listen for P2P updates
-    (.on db "update" #(render-graph %))
+    ;; Listen for real-time updates via reactive db.map
+    (js/await
+     (.map db
+           (fn [{:keys [id value action]}]
+             (render-graph display id value action))))
 
     ;; Add node logic
     (.addEventListener btn "click"
-                       #(-> db (.get (str (js/Date.now))) (.put #js {:val (js/Math.random)})))))
+                       (fn []
+                         (.put db #js {:val (js/Math.random)})))))
 
 (init!)
 
